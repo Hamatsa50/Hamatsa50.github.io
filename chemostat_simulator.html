@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interactive Chemostat Simulator — Microbial Competition &amp; Monod Kinetics</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Plotly.js via CDN -->
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom range slider styling for crisp scientific controls */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: currentColor;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: currentColor;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+      transition: transform 0.1s ease;
+    }
+    .preset-card.active {
+      border-color: #0f172a;
+      background-color: #f8fafc;
+      box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+    }
+    /* Tooltip hover helper */
+    .term-tip {
+      position: relative;
+      border-bottom: 1px dotted #64748b;
+      cursor: help;
+    }
+    .term-tip:hover .tip-popup {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+    .tip-popup {
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(4px);
+      transition: all 0.15s ease;
+      pointer-events: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-teal-100 selection:text-teal-900">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Header Banner -->
+    <header class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div class="space-y-1.5 max-w-3xl">
+          <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-xs font-semibold tracking-wide uppercase">
+            <span class="w-2 h-2 rounded-full bg-teal-500 animate-pulse"></span>
+            Interactive Bioprocess &amp; Microbial Ecology Lab
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            Chemostat Competition &amp; Monod Kinetics Simulator
+          </h1>
+          <p class="text-sm sm:text-base text-slate-600 leading-relaxed">
+            Explore how two microbial populations (<strong class="text-teal-700 font-semibold">Species 1</strong> &amp; <strong class="text-orange-600 font-semibold">Species 2</strong>) compete for a single limiting nutrient (<strong class="text-sky-600 font-semibold">Substrate S</strong>) inside a continuous-flow bioreactor. Adjust flow dilution or kinetic traits to witness <em>Tilman’s R* competitive exclusion</em>, <em>knife-edge coexistence</em>, and <em>reactor washout</em>.
+          </p>
+        </div>
+
+        <!-- Live Outcome Pill Card -->
+        <div id="regimeBanner" class="shrink-0 lg:w-80 rounded-xl border p-4 transition-colors duration-200 bg-emerald-50/70 border-emerald-200">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Predicted Steady-State Outcome</span>
+            <span id="regimeDot" class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+          </div>
+          <div id="regimeTitle" class="text-base font-bold text-slate-900">Species 1 Wins (Competitive Exclusion)</div>
+          <p id="regimeSubtitle" class="text-xs text-slate-600 mt-1 leading-snug">
+            Draws S down to S*₁ = 0.86 mg/L, starving Species 2.
+          </p>
+        </div>
+      </div>
+
+      <!-- Quantitative Readout Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 pt-4 border-t border-slate-100">
+        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/60">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>Break-Even S*₁ (Sp. 1)</span>
+            <span class="text-teal-700 font-mono font-semibold">R*₁</span>
+          </div>
+          <div id="statSstar1" class="text-base sm:text-lg font-bold font-mono text-teal-700 mt-0.5">—</div>
+          <div id="statMu1S0" class="text-[11px] text-slate-500 font-mono">μ₁(S₀) = —</div>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/60">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>Break-Even S*₂ (Sp. 2)</span>
+            <span class="text-orange-600 font-mono font-semibold">R*₂</span>
+          </div>
+          <div id="statSstar2" class="text-base sm:text-lg font-bold font-mono text-orange-600 mt-0.5">—</div>
+          <div id="statMu2S0" class="text-[11px] text-slate-500 font-mono">μ₂(S₀) = —</div>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/60">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>Washout Threshold D<sub>crit</sub></span>
+            <span class="text-rose-600 font-mono font-semibold">max μ(S₀)</span>
+          </div>
+          <div id="statDcrit" class="text-base sm:text-lg font-bold font-mono text-slate-800 mt-0.5">—</div>
+          <div id="statWashoutMargin" class="text-[11px] text-slate-500 font-mono">—</div>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/60">
+          <div class="text-[11px] font-medium text-slate-500 flex items-center justify-between">
+            <span>Curve Crossover (S<sub>c</sub>, D<sub>c</sub>)</span>
+            <span class="text-indigo-600 font-mono font-semibold">μ₁ = μ₂</span>
+          </div>
+          <div id="statCrossover" class="text-base sm:text-lg font-bold font-mono text-slate-800 mt-0.5">—</div>
+          <div id="statCrossoverSub" class="text-[11px] text-slate-500 font-mono">—</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Interactive Workspace: Left Controls + Explainer | Right Visualizations -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT SIDEBAR: Ecological Presets, Explainer & Parameter Sliders (5 cols on lg) -->
+      <aside class="lg:col-span-5 space-y-5">
+
+        <!-- 1. Ecological Outcome Selector & Dynamic Explainer -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Ecological Outcome Selector</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Click a scenario preset to auto-configure the bioreactor</p>
+            </div>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">Presets</span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2.5" id="presetContainer">
+            <button type="button" data-preset="exclusion"
+              class="preset-card active text-left w-full rounded-xl border border-slate-200 p-3 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/40">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-900">Competitive Exclusion (Classic Win/Loss)</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800">R* Rule</span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">
+                Fast-growing opportunist (Sp. 2) blooms early, then high-affinity scavenger (Sp. 1) starves it out.
+              </p>
+            </button>
+
+            <button type="button" data-preset="coexistence"
+              class="preset-card text-left w-full rounded-xl border border-slate-200 p-3 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-900">Coexistence (Niche/No-overlap simulation constraints)</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">S*₁ = S*₂</span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">
+                Dilution tuned strictly to the Monod crossover point (D = 0.60 hr⁻¹) so neither species undercuts the other.
+              </p>
+            </button>
+
+            <button type="button" data-preset="washout"
+              class="preset-card text-left w-full rounded-xl border border-slate-200 p-3 transition-all hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/40">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-900">Washout (Dilution rate exceeds max growth rates)</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">D &gt; μ<sub>max</sub></span>
+              </div>
+              <p class="text-xs text-slate-600 mt-1">
+                Cells are flushed out faster than cell division can replace them; both populations collapse to zero.
+              </p>
+            </button>
+          </div>
+
+          <!-- Educational Explainer Box -->
+          <div class="rounded-xl bg-slate-900 text-slate-100 p-4 space-y-2 relative overflow-hidden">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-teal-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z" />
+                </svg>
+                Biological Mechanism Explainer
+              </span>
+              <span id="explainerTag" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Tilman's R* Principle</span>
+            </div>
+            <p id="explainerBody" class="text-xs text-slate-300 leading-relaxed">
+              In a well-mixed chemostat with one limiting nutrient, survival requires matching division rate to flush rate: <strong>μᵢ(S*) = D</strong>. Whichever species achieves this balance at the <em>lowest nutrient concentration S*</em> draws the reactor nutrient below its rival's survival threshold.
+            </p>
+          </div>
+        </section>
+
+        <!-- 2. Reactor Operating Sliders -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-slate-800">Bioreactor Operating Controls</h2>
+              <p class="text-xs text-slate-500">Flow rate, feed concentration &amp; simulation window</p>
+            </div>
+            <button id="resetBtn" type="button"
+              class="text-xs font-medium px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition">
+              Reset Default
+            </button>
+          </div>
+
+          <!-- Dilution Rate D -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="sliderD" class="font-semibold text-slate-800 term-tip">
+                Dilution Rate (D)
+                <span class="tip-popup absolute left-0 bottom-full mb-2 w-60 p-2.5 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                  Flow rate divided by reactor volume (F/V). Acts as the per-capita washout/mortality rate for all suspended microbes.
+                </span>
+              </label>
+              <span class="font-mono font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200/70">
+                <span id="valD">0.30</span> hr⁻¹
+              </span>
+            </div>
+            <input id="sliderD" type="range" min="0.01" max="1.50" step="0.01" value="0.30" class="w-full text-rose-600" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>0.01 hr⁻¹ (Slow)</span>
+              <span id="washoutHint" class="text-rose-600 font-medium">Washout &gt; 0.94 hr⁻¹</span>
+              <span>1.50 hr⁻¹ (Fast Flush)</span>
+            </div>
+          </div>
+
+          <!-- Inflow Substrate S0 -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <label for="sliderS0" class="font-semibold text-slate-800 term-tip">
+                Inflow Substrate (S₀)
+                <span class="tip-popup absolute left-0 bottom-full mb-2 w-60 p-2.5 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                  Concentration of limiting carbon/nitrogen nutrient in sterile feed medium entering the vessel.
+                </span>
+              </label>
+              <span class="font-mono font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200/70">
+                <span id="valS0">25.0</span> mg/L
+              </span>
+            </div>
+            <input id="sliderS0" type="range" min="1.0" max="50.0" step="0.5" value="25.0" class="w-full text-sky-600" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400">
+              <span>1.0 mg/L (Oligotrophic)</span>
+              <span>50.0 mg/L (Rich Media)</span>
+            </div>
+          </div>
+
+          <!-- Simulation Horizon + Initial Biomass -->
+          <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <label for="sliderTmax" class="font-medium text-slate-600">Horizon (T)</label>
+                <span class="font-mono font-semibold text-slate-800"><span id="valTmax">100</span>h</span>
+              </div>
+              <input id="sliderTmax" type="range" min="20" max="300" step="10" value="100" class="w-full text-slate-700" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <label for="sliderX10" class="font-medium text-teal-700">Init X₁(0)</label>
+                <span class="font-mono font-semibold text-teal-800"><span id="valX10">1.0</span> mg/L</span>
+              </div>
+              <input id="sliderX10" type="range" min="0.1" max="10.0" step="0.1" value="1.0" class="w-full text-teal-600" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <label for="sliderX20" class="font-medium text-orange-600">Init X₂(0)</label>
+                <span class="font-mono font-semibold text-orange-700"><span id="valX20">1.0</span> mg/L</span>
+              </div>
+              <input id="sliderX20" type="range" min="0.1" max="10.0" step="0.1" value="1.0" class="w-full text-orange-500" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Species 1 & Species 2 Kinetic Trait Sliders -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-4">
+
+          <!-- Species 1 Parameters -->
+          <section class="bg-white rounded-2xl border-2 border-teal-500/25 shadow-sm p-4 space-y-3.5">
+            <div class="flex items-center justify-between border-b border-teal-100 pb-2">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-teal-600"></span>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Species 1 (X₁)</h3>
+                  <p class="text-[11px] text-teal-700 font-medium">Gleaner / Scavenger</p>
+                </div>
+              </div>
+              <span id="badgeX1Final" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800">
+                X₁(T) = —
+              </span>
+            </div>
+
+            <!-- mu_max_1 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderMu1" class="font-medium text-slate-700 term-tip">
+                  Max Growth μ<sub>max1</sub>
+                  <span class="tip-popup absolute left-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    Asymptotic maximum specific growth rate when substrate S is saturating.
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-teal-700"><span id="valMu1">0.65</span> hr⁻¹</span>
+              </div>
+              <input id="sliderMu1" type="range" min="0.05" max="1.50" step="0.01" value="0.65" class="w-full text-teal-600" />
+            </div>
+
+            <!-- Ks_1 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderKs1" class="font-medium text-slate-700 term-tip">
+                  Half-Sat K<sub>s1</sub>
+                  <span class="tip-popup absolute left-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    Substrate level where μ₁ = ½ μ_max1. Lower K_s means higher nutrient affinity!
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-teal-700"><span id="valKs1">1.2</span> mg/L</span>
+              </div>
+              <input id="sliderKs1" type="range" min="0.1" max="25.0" step="0.1" value="1.2" class="w-full text-teal-600" />
+            </div>
+
+            <!-- Y_1 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderY1" class="font-medium text-slate-700 term-tip">
+                  Biomass Yield Y₁
+                  <span class="tip-popup absolute left-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    mg of bacterial biomass produced per mg of substrate consumed. Scales population size, not S*!
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-teal-700"><span id="valY1">0.50</span> mg/mg</span>
+              </div>
+              <input id="sliderY1" type="range" min="0.05" max="1.00" step="0.01" value="0.50" class="w-full text-teal-600" />
+            </div>
+          </section>
+
+          <!-- Species 2 Parameters -->
+          <section class="bg-white rounded-2xl border-2 border-orange-500/25 shadow-sm p-4 space-y-3.5">
+            <div class="flex items-center justify-between border-b border-orange-100 pb-2">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-orange-500"></span>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Species 2 (X₂)</h3>
+                  <p class="text-[11px] text-orange-600 font-medium">Opportunist / Exploiter</p>
+                </div>
+              </div>
+              <span id="badgeX2Final" class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-orange-50 text-orange-800">
+                X₂(T) = —
+              </span>
+            </div>
+
+            <!-- mu_max_2 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderMu2" class="font-medium text-slate-700 term-tip">
+                  Max Growth μ<sub>max2</sub>
+                  <span class="tip-popup absolute right-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    Asymptotic maximum specific growth rate when substrate S is saturating.
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-orange-600"><span id="valMu2">1.10</span> hr⁻¹</span>
+              </div>
+              <input id="sliderMu2" type="range" min="0.05" max="1.50" step="0.01" value="1.10" class="w-full text-orange-500" />
+            </div>
+
+            <!-- Ks_2 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderKs2" class="font-medium text-slate-700 term-tip">
+                  Half-Sat K<sub>s2</sub>
+                  <span class="tip-popup absolute right-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    Substrate level where μ₂ = ½ μ_max2. Higher K_s requires rich substrate to reach top speed.
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-orange-600"><span id="valKs2">6.0</span> mg/L</span>
+              </div>
+              <input id="sliderKs2" type="range" min="0.1" max="25.0" step="0.1" value="6.0" class="w-full text-orange-500" />
+            </div>
+
+            <!-- Y_2 -->
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs">
+                <label for="sliderY2" class="font-medium text-slate-700 term-tip">
+                  Biomass Yield Y₂
+                  <span class="tip-popup absolute right-0 bottom-full mb-2 w-52 p-2 rounded-lg bg-slate-800 text-white text-[11px] font-normal shadow-lg">
+                    mg of bacterial biomass produced per mg of substrate consumed.
+                  </span>
+                </label>
+                <span class="font-mono font-semibold text-orange-600"><span id="valY2">0.40</span> mg/mg</span>
+              </div>
+              <input id="sliderY2" type="range" min="0.05" max="1.00" step="0.01" value="0.40" class="w-full text-orange-500" />
+            </div>
+          </section>
+
+        </div>
+      </aside>
+
+      <!-- RIGHT MAIN CONTENT: Synchronized Plotly Charts & Mathematical Model Card (7 cols on lg) -->
+      <main class="lg:col-span-7 space-y-5">
+
+        <!-- Chart 1: Timeseries S(t), X1(t), X2(t) -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">1. Chemostat Time-Series Dynamics</h2>
+              <p class="text-xs text-slate-500">
+                Real-time RK4 numerical integration of Biomass <span class="text-teal-700 font-semibold">X₁(t)</span>, <span class="text-orange-600 font-semibold">X₂(t)</span> and Limiting Nutrient <span class="text-sky-600 font-semibold">S(t)</span>. <em>Hover across time to track live state on the Monod chart below!</em>
+              </p>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-mono">
+              <span class="inline-flex items-center gap-1.5 text-sky-700">
+                <span class="w-3 h-0.5 bg-sky-500 inline-block"></span>S(T)=<strong id="readoutST">—</strong>
+              </span>
+            </div>
+          </div>
+          <div id="timeseriesChart" class="w-full h-[330px] sm:h-[360px]"></div>
+        </section>
+
+        <!-- Chart 2: Phase-Space / Monod Curve Chart -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">2. Monod Growth Kinetics &amp; Competitive Exclusion Diagram</h2>
+              <p class="text-xs text-slate-500">
+                Specific growth rates <span class="text-teal-700 font-semibold">μ₁(S)</span> and <span class="text-orange-600 font-semibold">μ₂(S)</span> vs. Substrate <span class="font-semibold">S</span>. Where a curve intersects the horizontal <span class="text-rose-600 font-semibold">Dilution Rate D</span> line defines its break-even requirement <strong>S*</strong>.
+              </p>
+            </div>
+            <span id="syncIndicator" class="text-[11px] font-mono px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
+              Showing state at t = 100.0 hr
+            </span>
+          </div>
+          <div id="monodChart" class="w-full h-[330px] sm:h-[360px]"></div>
+        </section>
+
+        <!-- Governing Equations & Schematic Reference -->
+        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            <div class="md:col-span-7 space-y-2.5">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Governing System of ODEs &amp; Monod Law</h3>
+              <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-200/70 font-mono text-xs sm:text-[13px] space-y-2 text-slate-800 overflow-x-auto">
+                <div>
+                  <span class="text-sky-700 font-bold">dS/dt</span> = D·(S₀ − S) − (1/Y₁)·μ₁(S)·X₁ − (1/Y₂)·μ₂(S)·X₂
+                </div>
+                <div>
+                  <span class="text-teal-700 font-bold">dX₁/dt</span> = (μ₁(S) − D)·X₁
+                </div>
+                <div>
+                  <span class="text-orange-600 font-bold">dX₂/dt</span> = (μ₂(S) − D)·X₂
+                </div>
+                <div class="pt-1.5 border-t border-slate-200 text-slate-600">
+                  <span class="font-semibold text-slate-800">Monod Kinetics:</span> μᵢ(S) = μ<sub>max,i</sub> · S / (K<sub>s,i</sub> + S)
+                  &nbsp;|&nbsp;
+                  <span class="font-semibold text-slate-800">Break-Even:</span> S*ᵢ = D·K<sub>s,i</sub> / (μ<sub>max,i</sub> − D)
+                </div>
+              </div>
+              <p class="text-xs text-slate-500 leading-relaxed">
+                <strong>Key Insight:</strong> Notice that yield <code>Yᵢ</code> appears only in <code>dS/dt</code>, never in <code>S*ᵢ</code>! Higher efficiency lets the winner maintain a larger population <code>X*ᵢ = Yᵢ·(S₀ − S*ᵢ)</code>, but <em>cannot</em> rescue a species with a higher <code>S*ᵢ</code> from exclusion.
+              </p>
+            </div>
+
+            <!-- Compact SVG Chemostat Vessel Schematic -->
+            <div class="md:col-span-5 flex flex-col items-center justify-center bg-slate-50 rounded-xl border border-slate-200/70 p-3">
+              <svg viewBox="0 0 260 165" class="w-full max-w-[260px] h-auto" aria-label="Chemostat Bioreactor Diagram">
+                <!-- Feed pipe -->
+                <path d="M18 28 H95 V52" fill="none" stroke="#0284c7" stroke-width="3" stroke-linecap="round"/>
+                <polygon points="95,56 90,47 100,47" fill="#0284c7"/>
+                <text x="18" y="20" font-size="10" font-family="monospace" fill="#0369a1" font-weight="bold">Feed: D, S₀</text>
+
+                <!-- Bioreactor Tank -->
+                <rect x="70" y="52" width="115" height="88" rx="12" fill="#ffffff" stroke="#334155" stroke-width="2.5"/>
+                <!-- Culture Liquid -->
+                <path d="M72 76 Q100 72 128 76 T183 76 V128 Q183 138 173 138 H82 Q72 138 72 128 Z" fill="#e0f2fe"/>
+
+                <!-- Impeller shaft -->
+                <line x1="127" y1="42" x2="127" y2="112" stroke="#475569" stroke-width="2.5"/>
+                <ellipse cx="117" cy="112" rx="10" ry="3.5" fill="#64748b"/>
+                <ellipse cx="137" cy="112" rx="10" ry="3.5" fill="#64748b"/>
+
+                <!-- Microbe dots (Species 1 teal, Species 2 orange) -->
+                <circle id="svgCell1a" cx="92" cy="94" r="4.5" fill="#0d9488"/>
+                <circle id="svgCell1b" cx="155" cy="102" r="4.5" fill="#0d9488"/>
+                <circle id="svgCell1c" cx="112" cy="125" r="4.5" fill="#0d9488"/>
+                <circle id="svgCell2a" cx="102" cy="108" r="4.5" fill="#ea580c"/>
+                <circle id="svgCell2b" cx="146" cy="122" r="4.5" fill="#ea580c"/>
+                <circle id="svgCell2c" cx="164" cy="88" r="4.5" fill="#ea580c"/>
+
+                <!-- Outflow effluent pipe -->
+                <path d="M185 118 H238 V145" fill="none" stroke="#e11d48" stroke-width="3" stroke-linecap="round"/>
+                <polygon points="238,150 233,141 243,141" fill="#e11d48"/>
+                <text x="190" y="108" font-size="9.5" font-family="monospace" fill="#be123c" font-weight="bold">Out: D·(S,X₁,X₂)</text>
+                <text x="86" y="68" font-size="9.5" font-family="sans-serif" fill="#334155" font-weight="600">Well-Mixed Vessel</text>
+              </svg>
+              <span class="text-[11px] text-slate-500 mt-1">Live vessel opacity reflects surviving biomass</span>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Vanilla ES6 Simulation & Visualization Engine -->
+  <script>
+    (() => {
+      'use strict';
+
+      // Ecological Scenario Presets
+      const PRESETS = {
+        exclusion: {
+          D: 0.30,
+          S0: 25.0,
+          Tmax: 100,
+          X10: 1.0,
+          X20: 1.0,
+          mu1: 0.65,
+          Ks1: 1.2,
+          Y1: 0.50,
+          mu2: 1.10,
+          Ks2: 6.0,
+          Y2: 0.40,
+          tag: "Tilman's R* Exclusion",
+          note: "Classic r/K trade-off: Species 2 (opportunist, higher μ_max = 1.10 hr⁻¹) surges first while feed nutrient S is abundant. As biomass draws S below the curve crossover (5.73 mg/L), Species 1's superior affinity (lower K_s = 1.2 mg/L, S*₁ = 1.03 vs S*₂ = 2.25 mg/L) starves Species 2 to extinction. Slide D above 0.54 hr⁻¹ to flip the winner!"
+        },
+        coexistence: {
+          D: 0.60,
+          S0: 25.0,
+          Tmax: 140,
+          X10: 1.0,
+          X20: 1.0,
+          mu1: 0.80,
+          Ks1: 2.0,
+          Y1: 0.45,
+          mu2: 1.20,
+          Ks2: 6.0,
+          Y2: 0.35,
+          tag: 'Knife-Edge / Niche Constraint',
+          note: "With a single shared resource, steady coexistence occurs only under exact no-advantage constraints where both break-even concentrations match (S*₁ = S*₂ = 6.00 mg/L at D = 0.60 hr⁻¹). Both populations persist together! Nudge D by even ±0.02 hr⁻¹ to see why nature requires niche partitioning (cross-feeding, biofilms, or pulsing) for robust coexistence."
+        },
+        washout: {
+          D: 1.25,
+          S0: 25.0,
+          Tmax: 60,
+          X10: 2.5,
+          X20: 2.5,
+          mu1: 0.65,
+          Ks1: 1.2,
+          Y1: 0.50,
+          mu2: 1.05,
+          Ks2: 5.0,
+          Y2: 0.40,
+          tag: 'Hydraulic Washout (D > μ_max)',
+          note: "Dilution rate (D = 1.25 hr⁻¹) exceeds the maximum biological division speed of both microbes (μ_max1 = 0.65, μ_max2 = 1.05 hr⁻¹). On the Monod chart, the red D line sits completely above both curves: dXᵢ/dt < 0 everywhere, forcing X₁(t) → 0, X₂(t) → 0, and S(t) → S₀."
+        }
+      };
+
+      // DOM References
+      const els = {
+        sliderD: document.getElementById('sliderD'),
+        sliderS0: document.getElementById('sliderS0'),
+        sliderTmax: document.getElementById('sliderTmax'),
+        sliderX10: document.getElementById('sliderX10'),
+        sliderX20: document.getElementById('sliderX20'),
+        sliderMu1: document.getElementById('sliderMu1'),
+        sliderKs1: document.getElementById('sliderKs1'),
+        sliderY1: document.getElementById('sliderY1'),
+        sliderMu2: document.getElementById('sliderMu2'),
+        sliderKs2: document.getElementById('sliderKs2'),
+        sliderY2: document.getElementById('sliderY2'),
+
+        valD: document.getElementById('valD'),
+        valS0: document.getElementById('valS0'),
+        valTmax: document.getElementById('valTmax'),
+        valX10: document.getElementById('valX10'),
+        valX20: document.getElementById('valX20'),
+        valMu1: document.getElementById('valMu1'),
+        valKs1: document.getElementById('valKs1'),
+        valY1: document.getElementById('valY1'),
+        valMu2: document.getElementById('valMu2'),
+        valKs2: document.getElementById('valKs2'),
+        valY2: document.getElementById('valY2'),
+
+        washoutHint: document.getElementById('washoutHint'),
+        regimeBanner: document.getElementById('regimeBanner'),
+        regimeDot: document.getElementById('regimeDot'),
+        regimeTitle: document.getElementById('regimeTitle'),
+        regimeSubtitle: document.getElementById('regimeSubtitle'),
+
+        statSstar1: document.getElementById('statSstar1'),
+        statMu1S0: document.getElementById('statMu1S0'),
+        statSstar2: document.getElementById('statSstar2'),
+        statMu2S0: document.getElementById('statMu2S0'),
+        statDcrit: document.getElementById('statDcrit'),
+        statWashoutMargin: document.getElementById('statWashoutMargin'),
+        statCrossover: document.getElementById('statCrossover'),
+        statCrossoverSub: document.getElementById('statCrossoverSub'),
+
+        badgeX1Final: document.getElementById('badgeX1Final'),
+        badgeX2Final: document.getElementById('badgeX2Final'),
+        readoutST: document.getElementById('readoutST'),
+        syncIndicator: document.getElementById('syncIndicator'),
+
+        explainerTag: document.getElementById('explainerTag'),
+        explainerBody: document.getElementById('explainerBody'),
+        resetBtn: document.getElementById('resetBtn'),
+        presetButtons: Array.from(document.querySelectorAll('[data-preset]')),
+
+        svgCells1: ['svgCell1a', 'svgCell1b', 'svgCell1c'].map((id) => document.getElementById(id)),
+        svgCells2: ['svgCell2a', 'svgCell2b', 'svgCell2c'].map((id) => document.getElementById(id))
+      };
+
+      let activePresetKey = 'exclusion';
+      let chartsInitialized = false;
+      let latestSim = null;
+
+      // Monod specific growth rate μ_i(S)
+      const monod = (S, muMax, Ks) => {
+        const sPos = S > 0 ? S : 0;
+        return sPos === 0 ? 0 : (muMax * sPos) / (Ks + sPos);
+      };
+
+      // Read current slider parameters
+      const getParams = () => ({
+        D: parseFloat(els.sliderD.value),
+        S0: parseFloat(els.sliderS0.value),
+        Tmax: parseFloat(els.sliderTmax.value),
+        X10: parseFloat(els.sliderX10.value),
+        X20: parseFloat(els.sliderX20.value),
+        mu1: parseFloat(els.sliderMu1.value),
+        Ks1: parseFloat(els.sliderKs1.value),
+        Y1: parseFloat(els.sliderY1.value),
+        mu2: parseFloat(els.sliderMu2.value),
+        Ks2: parseFloat(els.sliderKs2.value),
+        Y2: parseFloat(els.sliderY2.value)
+      });
+
+      // Stiffness-aware 4th-Order Runge-Kutta (RK4) Integrator
+      const solveChemostatRK4 = (p) => {
+        const numPoints = 450;
+        const dtOut = p.Tmax / numPoints;
+
+        const tArr = new Array(numPoints + 1);
+        const SArr = new Array(numPoints + 1);
+        const X1Arr = new Array(numPoints + 1);
+        const X2Arr = new Array(numPoints + 1);
+
+        // Start reactor filled with fresh medium S(0) = S0 and inocula X1(0), X2(0)
+        let S = p.S0;
+        let X1 = p.X10;
+        let X2 = p.X20;
+
+        tArr[0] = 0;
+        SArr[0] = S;
+        X1Arr[0] = X1;
+        X2Arr[0] = X2;
+
+        // Derivative evaluator
+        const derivs = (sVal, x1Val, x2Val) => {
+          const s = sVal > 0 ? sVal : 0;
+          const x1 = x1Val > 0 ? x1Val : 0;
+          const x2 = x2Val > 0 ? x2Val : 0;
+          const m1 = s === 0 ? 0 : (p.mu1 * s) / (p.Ks1 + s);
+          const m2 = s === 0 ? 0 : (p.mu2 * s) / (p.Ks2 + s);
+
+          const dS = p.D * (p.S0 - s) - (m1 * x1) / p.Y1 - (m2 * x2) / p.Y2;
+          const dX1 = (m1 - p.D) * x1;
+          const dX2 = (m2 - p.D) * x2;
+          return [dS, dX1, dX2];
+        };
+
+        for (let i = 1; i <= numPoints; i++) {
+          // Estimate local spectral radius |∂f/∂y| so explicit RK4 stays strictly inside stability region
+          const sSafe = Math.max(0, S);
+          const rateS1 = (X1 / p.Y1) * ((p.mu1 * p.Ks1) / Math.pow(p.Ks1 + sSafe, 2));
+          const rateS2 = (X2 / p.Y2) * ((p.mu2 * p.Ks2) / Math.pow(p.Ks2 + sSafe, 2));
+          const maxEigenRate = p.D + rateS1 + rateS2 + p.mu1 + p.mu2;
+          const subSteps = Math.min(600, Math.max(4, Math.ceil((dtOut * maxEigenRate) / 1.4)));
+          const h = dtOut / subSteps;
+
+          for (let step = 0; step < subSteps; step++) {
+            const [k1S, k1X1, k1X2] = derivs(S, X1, X2);
+
+            const [k2S, k2X1, k2X2] = derivs(
+              Math.max(0, S + 0.5 * h * k1S),
+              Math.max(0, X1 + 0.5 * h * k1X1),
+              Math.max(0, X2 + 0.5 * h * k1X2)
+            );
+
+            const [k3S, k3X1, k3X2] = derivs(
+              Math.max(0, S + 0.5 * h * k2S),
+              Math.max(0, X1 + 0.5 * h * k2X1),
+              Math.max(0, X2 + 0.5 * h * k2X2)
+            );
+
+            const [k4S, k4X1, k4X2] = derivs(
+              Math.max(0, S + h * k3S),
+              Math.max(0, X1 + h * k3X1),
+              Math.max(0, X2 + h * k3X2)
+            );
+
+            S = Math.max(0, S + (h / 6) * (k1S + 2 * k2S + 2 * k3S + k4S));
+            X1 = Math.max(0, X1 + (h / 6) * (k1X1 + 2 * k2X1 + 2 * k3X1 + k4X1));
+            X2 = Math.max(0, X2 + (h / 6) * (k1X2 + 2 * k2X2 + 2 * k3X2 + k4X2));
+          }
+
+          tArr[i] = i * dtOut;
+          SArr[i] = S;
+          X1Arr[i] = X1;
+          X2Arr[i] = X2;
+        }
+
+        return { tArr, SArr, X1Arr, X2Arr };
+      };
+
+      // Compute analytical ecological thresholds (S*1, S*2, D_crit, crossover)
+      const analyzeEcology = (p) => {
+        const mu1AtS0 = monod(p.S0, p.mu1, p.Ks1);
+        const mu2AtS0 = monod(p.S0, p.mu2, p.Ks2);
+        const Dcrit = Math.max(mu1AtS0, mu2AtS0);
+
+        const Sstar1 = p.mu1 > p.D ? (p.D * p.Ks1) / (p.mu1 - p.D) : Infinity;
+        const Sstar2 = p.mu2 > p.D ? (p.D * p.Ks2) / (p.mu2 - p.D) : Infinity;
+
+        const viable1 = Sstar1 < p.S0;
+        const viable2 = Sstar2 < p.S0;
+
+        // Curve intersection for S > 0: (mu1 * Ks2 - mu2 * Ks1) / (mu2 - mu1)
+        let Scross = null;
+        let Dcross = null;
+        if (Math.abs(p.mu2 - p.mu1) > 1e-6) {
+          const sCandidate = (p.mu1 * p.Ks2 - p.mu2 * p.Ks1) / (p.mu2 - p.mu1);
+          if (sCandidate > 0.01 && sCandidate <= Math.max(p.S0 * 1.5, 60)) {
+            Scross = sCandidate;
+            Dcross = monod(Scross, p.mu1, p.Ks1);
+          }
+        }
+
+        // Determine ecological regime
+        let regime = 'washout';
+        const relDiff = ( viable1 && viable2 )
+          ? Math.abs(Sstar1 - Sstar2) / Math.max(0.05, Math.min(Sstar1, Sstar2))
+          : Infinity;
+
+        if (!viable1 && !viable2) {
+          regime = 'washout';
+        } else if (viable1 && !viable2) {
+          regime = 'sp1_wins';
+        } else if (!viable1 && viable2) {
+          regime = 'sp2_wins';
+        } else if (relDiff < 0.008) {
+          regime = 'coexistence';
+        } else if (Sstar1 < Sstar2) {
+          regime = 'sp1_wins';
+        } else {
+          regime = 'sp2_wins';
+        }
+
+        return { mu1AtS0, mu2AtS0, Dcrit, Sstar1, Sstar2, viable1, viable2, Scross, Dcross, regime };
+      };
+
+      // Update text labels, badges, vessel SVG, and dynamic explainer
+      const updateReadouts = (p, eco, sim) => {
+        els.valD.textContent = p.D.toFixed(2);
+        els.valS0.textContent = p.S0.toFixed(1);
+        els.valTmax.textContent = p.Tmax.toFixed(0);
+        els.valX10.textContent = p.X10.toFixed(1);
+        els.valX20.textContent = p.X20.toFixed(1);
+        els.valMu1.textContent = p.mu1.toFixed(2);
+        els.valKs1.textContent = p.Ks1.toFixed(1);
+        els.valY1.textContent = p.Y1.toFixed(2);
+        els.valMu2.textContent = p.mu2.toFixed(2);
+        els.valKs2.textContent = p.Ks2.toFixed(1);
+        els.valY2.textContent = p.Y2.toFixed(2);
+
+        els.washoutHint.textContent = `Washout > ${eco.Dcrit.toFixed(2)} hr⁻¹`;
+
+        // S*1 and S*2 cards
+        els.statSstar1.textContent = Number.isFinite(eco.Sstar1)
+          ? `${eco.Sstar1.toFixed(2)} mg/L`
+          : '∞ (Washout)';
+        els.statMu1S0.textContent = `μ₁(S₀) = ${eco.mu1AtS0.toFixed(2)} hr⁻¹`;
+
+        els.statSstar2.textContent = Number.isFinite(eco.Sstar2)
+          ? `${eco.Sstar2.toFixed(2)} mg/L`
+          : '∞ (Washout)';
+        els.statMu2S0.textContent = `μ₂(S₀) = ${eco.mu2AtS0.toFixed(2)} hr⁻¹`;
+
+        els.statDcrit.textContent = `${eco.Dcrit.toFixed(2)} hr⁻¹`;
+        if (p.D >= eco.Dcrit) {
+          els.statWashoutMargin.textContent = `D exceeds limit by +${(p.D - eco.Dcrit).toFixed(2)}`;
+          els.statWashoutMargin.className = 'text-[11px] text-rose-600 font-mono font-semibold';
+        } else {
+          els.statWashoutMargin.textContent = `Margin: ${(eco.Dcrit - p.D).toFixed(2)} hr⁻¹ below washout`;
+          els.statWashoutMargin.className = 'text-[11px] text-slate-500 font-mono';
+        }
+
+        if (eco.Scross !== null) {
+          els.statCrossover.textContent = `${eco.Scross.toFixed(2)} mg/L`;
+          els.statCrossoverSub.textContent = `Flips winner at D = ${eco.Dcross.toFixed(2)} hr⁻¹`;
+        } else {
+          els.statCrossover.textContent = 'No Crossing';
+          els.statCrossoverSub.textContent = 'One curve dominates all S > 0';
+        }
+
+        const n = sim.tArr.length - 1;
+        const ST = sim.SArr[n];
+        const X1T = sim.X1Arr[n];
+        const X2T = sim.X2Arr[n];
+
+        els.badgeX1Final.textContent = `X₁(${p.Tmax}h) = ${X1T < 1e-3 ? '0.00' : X1T.toFixed(2)} mg/L`;
+        els.badgeX2Final.textContent = `X₂(${p.Tmax}h) = ${X2T < 1e-3 ? '0.00' : X2T.toFixed(2)} mg/L`;
+        els.readoutST.textContent = `${ST.toFixed(2)} mg/L`;
+        els.syncIndicator.textContent = `Showing state at t = ${p.Tmax.toFixed(1)} hr`;
+
+        // Update SVG microbe opacity based on final biomass
+        const op1 = Math.min(1, Math.max(0.08, X1T / 3.0));
+        const op2 = Math.min(1, Math.max(0.08, X2T / 3.0));
+        els.svgCells1.forEach((c) => c.setAttribute('opacity', X1T < 0.02 ? '0.06' : op1.toFixed(2)));
+        els.svgCells2.forEach((c) => c.setAttribute('opacity', X2T < 0.02 ? '0.06' : op2.toFixed(2)));
+
+        // Regime Banner & Dynamic Explainer
+        if (eco.regime === 'washout') {
+          els.regimeBanner.className = 'shrink-0 lg:w-80 rounded-xl border p-4 transition-colors duration-200 bg-rose-50/80 border-rose-200';
+          els.regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-600';
+          els.regimeTitle.textContent = 'Complete Reactor Washout';
+          els.regimeSubtitle.textContent = `D (${p.D.toFixed(2)} hr⁻¹) ≥ max growth at feed S₀ (${eco.Dcrit.toFixed(2)} hr⁻¹). Both species → 0 mg/L; S → ${p.S0.toFixed(1)} mg/L.`;
+          if (!activePresetKey) {
+            els.explainerTag.textContent = 'Hydraulic Washout';
+            els.explainerBody.innerHTML = `At <strong>D = ${p.D.toFixed(2)} hr⁻¹</strong>, liquid replacement outpaces the fastest possible division rate at feed concentration S₀ (<strong>${eco.Dcrit.toFixed(2)} hr⁻¹</strong>). Net growth <code>(μᵢ(S) − D)</code> is strictly negative for both species, flushing all cells out of the bioreactor.`;
+          }
+        } else if (eco.regime === 'coexistence') {
+          els.regimeBanner.className = 'shrink-0 lg:w-80 rounded-xl border p-4 transition-colors duration-200 bg-indigo-50/80 border-indigo-200';
+          els.regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-indigo-600';
+          els.regimeTitle.textContent = 'Neutral / Knife-Edge Coexistence';
+          els.regimeSubtitle.textContent = `Balanced break-even S*₁ ≈ S*₂ ≈ ${eco.Sstar1.toFixed(2)} mg/L. Both X₁ and X₂ persist together!`;
+          if (!activePresetKey) {
+            els.explainerTag.textContent = 'Equal R* Coexistence';
+            els.explainerBody.innerHTML = `Dilution <strong>D = ${p.D.toFixed(2)} hr⁻¹</strong> sits directly on the Monod crossover point! Because <strong>S*₁ ≈ S*₂ = ${eco.Sstar1.toFixed(2)} mg/L</strong>, both species hit zero net growth simultaneously once substrate drops to ${eco.Sstar1.toFixed(2)} mg/L.`;
+          }
+        } else if (eco.regime === 'sp1_wins') {
+          const x1Eq = p.Y1 * (p.S0 - eco.Sstar1);
+          els.regimeBanner.className = 'shrink-0 lg:w-80 rounded-xl border p-4 transition-colors duration-200 bg-teal-50/80 border-teal-200';
+          els.regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-teal-600';
+          els.regimeTitle.textContent = 'Species 1 Wins (Exclusion)';
+          els.regimeSubtitle.textContent = `Lower S*₁ (${eco.Sstar1.toFixed(2)} mg/L) undercuts Species 2. Equilibrium X*₁ = ${x1Eq.toFixed(2)} mg/L, X*₂ → 0.`;
+          if (!activePresetKey) {
+            els.explainerTag.textContent = "Tilman's R* Exclusion";
+            els.explainerBody.innerHTML = `<strong>Species 1</strong> requires only <strong>S*₁ = ${eco.Sstar1.toFixed(2)} mg/L</strong> to match D = ${p.D.toFixed(2)} hr⁻¹, whereas Species 2 needs ${Number.isFinite(eco.Sstar2) ? `S*₂ = ${eco.Sstar2.toFixed(2)} mg/L` : 'more nutrient than S₀ provides'}. Species 1 draws S down to ${eco.Sstar1.toFixed(2)} mg/L, causing negative net growth for Species 2.`;
+          }
+        } else {
+          const x2Eq = p.Y2 * (p.S0 - eco.Sstar2);
+          els.regimeBanner.className = 'shrink-0 lg:w-80 rounded-xl border p-4 transition-colors duration-200 bg-orange-50/80 border-orange-200';
+          els.regimeDot.className = 'w-2.5 h-2.5 rounded-full bg-orange-500';
+          els.regimeTitle.textContent = 'Species 2 Wins (Exclusion)';
+          els.regimeSubtitle.textContent = `Lower S*₂ (${eco.Sstar2.toFixed(2)} mg/L) undercuts Species 1. Equilibrium X*₂ = ${x2Eq.toFixed(2)} mg/L, X*₁ → 0.`;
+          if (!activePresetKey) {
+            els.explainerTag.textContent = "Tilman's R* Exclusion";
+            els.explainerBody.innerHTML = `At <strong>D = ${p.D.toFixed(2)} hr⁻¹</strong>, <strong>Species 2</strong> achieves break-even growth at <strong>S*₂ = ${eco.Sstar2.toFixed(2)} mg/L</strong>, lower than Species 1 (${Number.isFinite(eco.Sstar1) ? `S*₁ = ${eco.Sstar1.toFixed(2)} mg/L` : 'washout'}). Fast-growing Species 2 excludes Species 1!`;
+          }
+        }
+
+        if (activePresetKey && PRESETS[activePresetKey]) {
+          els.explainerTag.textContent = PRESETS[activePresetKey].tag;
+          els.explainerBody.textContent = PRESETS[activePresetKey].note;
+        }
+      };
+
+      // Render or reactively update both synchronized Plotly charts
+      const renderCharts = (p, eco, sim) => {
+        // --- CHART 1: Timeseries ---
+        const tsTraces = [
+          {
+            x: sim.tArr,
+            y: sim.SArr,
+            name: 'Substrate S(t)',
+            mode: 'lines',
+            line: { color: '#0284c7', width: 2.5, dash: 'dot' },
+            hovertemplate: '<b>S(t)</b>: %{y:.2f} mg/L<extra></extra>'
+          },
+          {
+            x: sim.tArr,
+            y: sim.X1Arr,
+            name: 'Species 1 X₁(t)',
+            mode: 'lines',
+            line: { color: '#0d9488', width: 3 },
+            hovertemplate: '<b>Species 1 X₁</b>: %{y:.2f} mg/L<extra></extra>'
+          },
+          {
+            x: sim.tArr,
+            y: sim.X2Arr,
+            name: 'Species 2 X₂(t)',
+            mode: 'lines',
+            line: { color: '#ea580c', width: 3 },
+            hovertemplate: '<b>Species 2 X₂</b>: %{y:.2f} mg/L<extra></extra>'
+          }
+        ];
+
+        const maxY = Math.max(
+          p.S0,
+          ...sim.X1Arr,
+          ...sim.X2Arr,
+          1.0
+        ) * 1.1;
+
+        const tsLayout = {
+          margin: { t: 36, r: 18, b: 46, l: 54 },
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: '#f8fafc',
+          font: { family: 'Inter, system-ui, sans-serif', color: '#334155', size: 12 },
+          hovermode: 'x unified',
+          xaxis: {
+            title: { text: 'Time t (hours)', font: { size: 12, weight: 600 } },
+            range: [0, p.Tmax],
+            gridcolor: '#e2e8f0',
+            zerolinecolor: '#cbd5e1'
+          },
+          yaxis: {
+            title: { text: 'Concentration (mg/L)', font: { size: 12, weight: 600 } },
+            range: [0, maxY],
+            gridcolor: '#e2e8f0',
+            zerolinecolor: '#cbd5e1'
+          },
+          legend: {
+            orientation: 'h',
+            x: 0,
+            y: 1.03,
+            yanchor: 'bottom',
+            bgcolor: 'rgba(255,255,255,0)'
+          }
+        };
+
+        // --- CHART 2: Monod Kinetics & Phase-Space ---
+        const sMaxPlot = Math.max(p.S0 * 1.08, 12);
+        const sSamples = 220;
+        const sGrid = new Array(sSamples + 1);
+        const mu1Grid = new Array(sSamples + 1);
+        const mu2Grid = new Array(sSamples + 1);
+
+        for (let i = 0; i <= sSamples; i++) {
+          const s = (i / sSamples) * sMaxPlot;
+          sGrid[i] = s;
+          mu1Grid[i] = monod(s, p.mu1, p.Ks1);
+          mu2Grid[i] = monod(s, p.mu2, p.Ks2);
+        }
+
+        const lastIdx = sim.SArr.length - 1;
+        const sNow = sim.SArr[lastIdx];
+        const mu1Now = monod(sNow, p.mu1, p.Ks1);
+        const mu2Now = monod(sNow, p.mu2, p.Ks2);
+
+        // Break-even S* markers
+        const sStarX = [];
+        const sStarY = [];
+        const sStarLabels = [];
+        const sStarColors = [];
+
+        if (eco.viable1) {
+          sStarX.push(eco.Sstar1);
+          sStarY.push(p.D);
+          sStarLabels.push(`S*₁ = ${eco.Sstar1.toFixed(2)} mg/L`);
+          sStarColors.push('#0d9488');
+        }
+        if (eco.viable2) {
+          sStarX.push(eco.Sstar2);
+          sStarY.push(p.D);
+          sStarLabels.push(`S*₂ = ${eco.Sstar2.toFixed(2)} mg/L`);
+          sStarColors.push('#ea580c');
+        }
+
+        // Crossover point trace
+        const crossX = eco.Scross !== null && eco.Scross <= sMaxPlot ? [eco.Scross] : [];
+        const crossY = eco.Scross !== null && eco.Scross <= sMaxPlot ? [eco.Dcross] : [];
+
+        const monodTraces = [
+          // Trace 0: Species 1 Monod curve
+          {
+            x: sGrid,
+            y: mu1Grid,
+            name: 'μ₁(S) (Species 1)',
+            mode: 'lines',
+            line: { color: '#0d9488', width: 3 },
+            hovertemplate: 'S = %{x:.2f} mg/L<br><b>μ₁(S)</b> = %{y:.3f} hr⁻¹<extra></extra>'
+          },
+          // Trace 1: Species 2 Monod curve
+          {
+            x: sGrid,
+            y: mu2Grid,
+            name: 'μ₂(S) (Species 2)',
+            mode: 'lines',
+            line: { color: '#ea580c', width: 3 },
+            hovertemplate: 'S = %{x:.2f} mg/L<br><b>μ₂(S)</b> = %{y:.3f} hr⁻¹<extra></extra>'
+          },
+          // Trace 2: Horizontal Dilution Rate D line
+          {
+            x: [0, sMaxPlot],
+            y: [p.D, p.D],
+            name: 'Dilution Rate D',
+            mode: 'lines',
+            line: { color: '#e11d48', width: 2.2, dash: 'dash' },
+            hovertemplate: '<b>Dilution D</b> = %{y:.2f} hr⁻¹<extra></extra>'
+          },
+          // Trace 3: Break-even S* points
+          {
+            x: sStarX,
+            y: sStarY,
+            name: 'Break-even S*',
+            mode: 'markers',
+            marker: {
+              size: 11,
+              color: sStarColors,
+              symbol: 'diamond',
+              line: { color: '#ffffff', width: 2 }
+            },
+            text: sStarLabels,
+            hovertemplate: '<b>%{text}</b> at D = %{y:.2f} hr⁻¹<extra></extra>'
+          },
+          // Trace 4: Curve Crossover point
+          {
+            x: crossX,
+            y: crossY,
+            name: 'Curve Crossover',
+            mode: 'markers',
+            marker: {
+              size: 11,
+              color: '#4f46e5',
+              symbol: 'star',
+              line: { color: '#ffffff', width: 1.5 }
+            },
+            hovertemplate: '<b>Crossover</b>: S = %{x:.2f} mg/L, μ = %{y:.2f} hr⁻¹<extra></extra>'
+          },
+          // Trace 5: Live Synchronized Reactor State on curves (index 5)
+          {
+            x: [sNow, sNow],
+            y: [mu1Now, mu2Now],
+            name: 'Reactor State S(t)',
+            mode: 'markers',
+            marker: {
+              size: 10,
+              color: ['#0d9488', '#ea580c'],
+              symbol: 'circle',
+              line: { color: '#0f172a', width: 2 }
+            },
+            hovertemplate: '<b>Active Reactor S</b> = %{x:.2f} mg/L<br>μ = %{y:.3f} hr⁻¹<extra></extra>'
+          }
+        ];
+
+        const yMaxMonod = Math.max(p.D, p.mu1, p.mu2, 0.4) * 1.15;
+
+        // Vertical drop lines for S*1, S*2, and S0
+        const shapes = [
+          {
+            type: 'line',
+            x0: p.S0,
+            x1: p.S0,
+            y0: 0,
+            y1: yMaxMonod,
+            line: { color: '#0284c7', width: 1.5, dash: 'dot' }
+          }
+        ];
+
+        if (eco.viable1) {
+          shapes.push({
+            type: 'line',
+            x0: eco.Sstar1,
+            x1: eco.Sstar1,
+            y0: 0,
+            y1: p.D,
+            line: { color: '#0d9488', width: 1.5, dash: 'dot' }
+          });
+        }
+        if (eco.viable2) {
+          shapes.push({
+            type: 'line',
+            x0: eco.Sstar2,
+            x1: eco.Sstar2,
+            y0: 0,
+            y1: p.D,
+            line: { color: '#ea580c', width: 1.5, dash: 'dot' }
+          });
+        }
+
+        const annotations = [
+          {
+            x: p.S0,
+            y: yMaxMonod * 0.95,
+            text: `Inflow S₀ (${p.S0.toFixed(1)})`,
+            showarrow: false,
+            xanchor: 'right',
+            xshift: -5,
+            font: { size: 11, color: '#0369a1' }
+          }
+        ];
+
+        const monodLayout = {
+          margin: { t: 54, r: 18, b: 46, l: 58 },
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: '#f8fafc',
+          font: { family: 'Inter, system-ui, sans-serif', color: '#334155', size: 12 },
+          hovermode: 'closest',
+          shapes,
+          annotations,
+          xaxis: {
+            title: { text: 'Substrate Concentration S (mg/L)', font: { size: 12, weight: 600 } },
+            range: [0, sMaxPlot],
+            gridcolor: '#e2e8f0',
+            zerolinecolor: '#cbd5e1'
+          },
+          yaxis: {
+            title: { text: 'Specific Growth Rate μ (hr⁻¹)', font: { size: 12, weight: 600 } },
+            range: [0, yMaxMonod],
+            gridcolor: '#e2e8f0',
+            zerolinecolor: '#cbd5e1'
+          },
+          legend: {
+            orientation: 'h',
+            x: 0,
+            y: 1.03,
+            yanchor: 'bottom',
+            bgcolor: 'rgba(255,255,255,0)'
+          }
+        };
+
+        const config = {
+          responsive: true,
+          displaylogo: false,
+          modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d']
+        };
+
+        Plotly.react('timeseriesChart', tsTraces, tsLayout, config);
+        Plotly.react('monodChart', monodTraces, monodLayout, config);
+
+        // Bind cross-chart hover synchronization once
+        if (!chartsInitialized) {
+          const tsDiv = document.getElementById('timeseriesChart');
+          tsDiv.on('plotly_hover', (eventData) => {
+            if (!latestSim || !eventData.points || !eventData.points.length) return;
+            const idx = eventData.points[0].pointIndex;
+            const curParams = getParams();
+            const sHover = latestSim.SArr[idx];
+            const tHover = latestSim.tArr[idx];
+            const m1 = monod(sHover, curParams.mu1, curParams.Ks1);
+            const m2 = monod(sHover, curParams.mu2, curParams.Ks2);
+
+            els.syncIndicator.textContent = `Synced hover: t = ${tHover.toFixed(1)} hr (S = ${sHover.toFixed(2)} mg/L)`;
+            Plotly.restyle('monodChart', {
+              x: [[sHover, sHover]],
+              y: [[m1, m2]]
+            }, [5]);
+          });
+
+          tsDiv.on('plotly_unhover', () => {
+            if (!latestSim) return;
+            const curParams = getParams();
+            const last = latestSim.SArr.length - 1;
+            const sEnd = latestSim.SArr[last];
+            const m1 = monod(sEnd, curParams.mu1, curParams.Ks1);
+            const m2 = monod(sEnd, curParams.mu2, curParams.Ks2);
+
+            els.syncIndicator.textContent = `Showing state at t = ${curParams.Tmax.toFixed(1)} hr`;
+            Plotly.restyle('monodChart', {
+              x: [[sEnd, sEnd]],
+              y: [[m1, m2]]
+            }, [5]);
+          });
+
+          chartsInitialized = true;
+        }
+      };
+
+      // Highlight active preset button
+      const updatePresetHighlight = (presetKey) => {
+        els.presetButtons.forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.preset === presetKey);
+        });
+      };
+
+      // Apply preset values to sliders and run simulation
+      const applyPreset = (presetKey) => {
+        const preset = PRESETS[presetKey];
+        if (!preset) return;
+        activePresetKey = presetKey;
+        updatePresetHighlight(presetKey);
+
+        els.sliderD.value = preset.D;
+        els.sliderS0.value = preset.S0;
+        els.sliderTmax.value = preset.Tmax;
+        els.sliderX10.value = preset.X10;
+        els.sliderX20.value = preset.X20;
+        els.sliderMu1.value = preset.mu1;
+        els.sliderKs1.value = preset.Ks1;
+        els.sliderY1.value = preset.Y1;
+        els.sliderMu2.value = preset.mu2;
+        els.sliderKs2.value = preset.Ks2;
+        els.sliderY2.value = preset.Y2;
+
+        runSimulation();
+      };
+
+      // Main reactive simulation pipeline
+      const runSimulation = () => {
+        const params = getParams();
+        const sim = solveChemostatRK4(params);
+        const eco = analyzeEcology(params);
+        latestSim = sim;
+
+        updateReadouts(params, eco, sim);
+        renderCharts(params, eco, sim);
+      };
+
+      // Attach instant reactivity ('input' event) to all sliders
+      const allSliders = [
+        els.sliderD,
+        els.sliderS0,
+        els.sliderTmax,
+        els.sliderX10,
+        els.sliderX20,
+        els.sliderMu1,
+        els.sliderKs1,
+        els.sliderY1,
+        els.sliderMu2,
+        els.sliderKs2,
+        els.sliderY2
+      ];
+
+      allSliders.forEach((slider) => {
+        slider.addEventListener('input', () => {
+          activePresetKey = null;
+          updatePresetHighlight(null);
+          runSimulation();
+        });
+      });
+
+      // Attach preset button click listeners
+      els.presetButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyPreset(btn.dataset.preset);
+        });
+      });
+
+      // Reset button restores default Competitive Exclusion preset
+      els.resetBtn.addEventListener('click', () => {
+        applyPreset('exclusion');
+      });
+
+      // Boot initial simulation once Plotly is ready
+      window.addEventListener('DOMContentLoaded', () => {
+        applyPreset('exclusion');
+      });
+    })();
+  </script>
+</body>
+</html>
